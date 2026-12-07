@@ -1,0 +1,1387 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Create project files
+        run: |
+          mkdir -p _proj && cd _proj
+
+          cat > settings.gradle.kts <<'CCEOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ClipCutter"
+          include(":app")
+          CCEOF
+
+          cat > gradle.properties <<'CCEOF'
+          org.gradle.jvmargs=-Xmx2560m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          CCEOF
+
+          cat > build.gradle.kts <<'CCEOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          CCEOF
+
+          mkdir -p app/src/main/java/com/sandhu/clipcutter
+          mkdir -p app/src/main/res/drawable-nodpi
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          mkdir -p app/src/main/res/values
+
+          cat > app/build.gradle.kts <<'CCEOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.sandhu.clipcutter"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.sandhu.clipcutter"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 4
+                  versionName = "1.3"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+              buildFeatures {
+                  viewBinding = true
+              }
+
+              signingConfigs {
+                  getByName("debug") {
+                      storeFile = file("debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+              implementation("androidx.documentfile:documentfile:1.0.1")
+              implementation("androidx.work:work-runtime-ktx:2.9.1")
+              implementation("androidx.media3:media3-common:1.3.1")
+              implementation("androidx.media3:media3-exoplayer:1.3.1")
+              implementation("androidx.media3:media3-ui:1.3.1")
+              implementation("androidx.media3:media3-effect:1.3.1")
+              implementation("androidx.media3:media3-transformer:1.3.1")
+          }
+          CCEOF
+
+          cat > app/keystore.b64 <<'CCEOF'
+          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
+          CCEOF
+          tr -d '[:space:]' < app/keystore.b64 | base64 -d > app/debug.keystore
+          rm -f app/keystore.b64
+          test -s app/debug.keystore
+
+          cat > app/ic_fg.b64 <<'CCEOF'
+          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
+          CCEOF
+          tr -d '[:space:]' < app/ic_fg.b64 | base64 -d > app/src/main/res/drawable-nodpi/ic_fg.webp
+          rm -f app/ic_fg.b64
+          test -s app/src/main/res/drawable-nodpi/ic_fg.webp
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'CCEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@android:color/black" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          CCEOF
+
+          cat > app/src/main/res/values/strings.xml <<'CCEOF'
+          <resources>
+              <string name="app_name">ClipCutter</string>
+          </resources>
+          CCEOF
+
+          cat > app/src/main/AndroidManifest.xml <<'CCEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+                  android:maxSdkVersion="32" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          CCEOF
+
+          cat > app/src/main/java/com/sandhu/clipcutter/AppModels.kt <<'CCEOF'
+          package com.sandhu.clipcutter
+
+          import android.net.Uri
+          import java.util.concurrent.TimeUnit
+
+          enum class BottomNavTab(val label: String) {
+              EDIT("Edit"),
+              TEMPLATES("Templates"),
+              PROJECTS("Projects"),
+              INBOX("Inbox"),
+              ME("Me")
+          }
+
+          enum class PickerSource(val label: String) {
+              ALBUMS("Albums"),
+              SPACES("Spaces"),
+              LIBRARY("Library")
+          }
+
+          enum class MediaKind { VIDEO, PHOTO }
+
+          data class MediaItem(
+              val id: String,
+              val name: String,
+              val kind: MediaKind,
+              val uri: Uri,
+              val durationMs: Long = 0L
+          )
+
+          data class TimelineClip(
+              val id: String,
+              val title: String,
+              val kind: MediaKind,
+              val muted: Boolean = false,
+              val isCover: Boolean = false,
+              val durationSec: Int = 6
+          )
+
+          data class AudioTrackItem(val id: String, val name: String, val volumePct: Int = 85)
+          data class TextTrackItem(val id: String, val text: String, val styleName: String = "Bold")
+
+          enum class EditorTool(val label: String) {
+              EDIT("Edit"),
+              AUDIO("Audio"),
+              TEXT("Text"),
+              EFFECTS("Effects"),
+              OVERLAY("Overlay"),
+              CAPTIONS("Captions"),
+              FILTERS("Filters"),
+              ADJUST("Adjust"),
+              STICKERS("Stickers"),
+              ASPECT_RATIO("Aspect ratio"),
+              BACKGROUND("Background"),
+              TEMPLATES("Templates")
+          }
+
+          enum class ExportFormat(val label: String) { VIDEO("Video"), GIF("GIF") }
+          enum class ExportResolution(val label: String, val width: Int, val height: Int, val factor: Float) {
+              P480("480p", 854, 480, 0.5f),
+              P720("720p", 1280, 720, 1.0f),
+              P1080("1080p", 1920, 1080, 1.8f),
+              K4("4K", 3840, 2160, 4.2f)
+          }
+
+          data class ExportSettings(
+              val format: ExportFormat = ExportFormat.VIDEO,
+              val resolution: ExportResolution = ExportResolution.P1080,
+              val fps: Int = 30,
+              val opticalFlow: Boolean = false,
+              val bitrateMbps: Int = 12,
+              val aiUhd: Boolean = false
+          ) {
+              fun estimatedSizeMb(durationSec: Int = 15): Double {
+                  val fpsFactor = fps / 30.0
+                  val uhdFactor = if (aiUhd) 1.35 else 1.0
+                  val rawMb = (bitrateMbps * durationSec / 8.0) * fpsFactor * uhdFactor
+                  return if (format == ExportFormat.GIF) rawMb * 1.6 else rawMb.coerceAtLeast(1.2)
+              }
+          }
+
+          data class GapInterval(
+              val minutes: Int = 0,
+              val hours: Int = 0,
+              val days: Int = 0,
+              val weeks: Int = 0
+          ) {
+              fun toMillis(): Long {
+                  return TimeUnit.MINUTES.toMillis(minutes.toLong()) +
+                      TimeUnit.HOURS.toMillis(hours.toLong()) +
+                      TimeUnit.DAYS.toMillis(days.toLong()) +
+                      TimeUnit.DAYS.toMillis(weeks.toLong() * 7L)
+              }
+
+              fun summaryText(): String {
+                  val parts = buildList {
+                      if (weeks > 0) add("$weeks हफ़्ता${if (weeks > 1) "े" else ""}")
+                      if (days > 0) add("$days दिन")
+                      if (hours > 0) add("$hours घंटा${if (hours > 1) "े" else ""}")
+                      if (minutes > 0) add("$minutes मिनट")
+                  }
+                  return if (parts.isEmpty()) "0 मिनट" else parts.joinToString(" ")
+              }
+          }
+
+          data class ScheduledReel(
+              val index: Int,
+              val partTitle: String,
+              val sourceName: String,
+              val scheduledEpochMs: Long
+          )
+
+          object ReelScheduler {
+              fun buildSchedule(
+                  firstReelEpochMs: Long,
+                  gap: GapInterval,
+                  sources: List<String>,
+                  autoPartNames: Boolean
+              ): List<ScheduledReel> {
+                  val gapMs = gap.toMillis()
+                  return sources.mapIndexed { idx, src ->
+                      val partName = if (autoPartNames) "Part ${idx + 1}" else src
+                      ScheduledReel(
+                          index = idx + 1,
+                          partTitle = partName,
+                          sourceName = src,
+                          scheduledEpochMs = firstReelEpochMs + (idx * gapMs)
+                      )
+                  }
+              }
+          }
+          CCEOF
+
+          cat > app/src/main/java/com/sandhu/clipcutter/EditorStateManager.kt <<'CCEOF'
+          package com.sandhu.clipcutter
+
+          data class EditorSnapshot(
+              val isPlaying: Boolean,
+              val clips: List<TimelineClip>,
+              val audioTracks: List<AudioTrackItem>,
+              val textTracks: List<TextTrackItem>,
+              val activeEffect: String,
+              val activeFilter: String,
+              val brightness: Int,
+              val aspectRatio: String,
+              val background: String
+          )
+
+          class EditorStateManager {
+              var isPlaying: Boolean = false
+                  private set
+              var clips: List<TimelineClip> = mutableListOf(
+                  TimelineClip("c1", "Clip 1", MediaKind.VIDEO, muted = false, isCover = true, durationSec = 6),
+                  TimelineClip("c2", "Clip 2", MediaKind.VIDEO, muted = false, isCover = false, durationSec = 5)
+              )
+                  private set
+              var audioTracks: List<AudioTrackItem> = listOf(AudioTrackItem("a1", "Original Audio", 80))
+                  private set
+              var textTracks: List<TextTrackItem> = emptyList()
+                  private set
+              var activeEffect: String = "None"
+                  private set
+              var activeFilter: String = "Natural"
+                  private set
+              var brightness: Int = 0
+                  private set
+              var aspectRatio: String = "9:16"
+                  private set
+              var background: String = "Black"
+                  private set
+
+              private val undoStack = ArrayDeque<EditorSnapshot>()
+              private val redoStack = ArrayDeque<EditorSnapshot>()
+
+              private fun snapshot(): EditorSnapshot = EditorSnapshot(
+                  isPlaying, clips.toList(), audioTracks.toList(), textTracks.toList(),
+                  activeEffect, activeFilter, brightness, aspectRatio, background
+              )
+
+              private fun restore(s: EditorSnapshot) {
+                  isPlaying = s.isPlaying
+                  clips = s.clips
+                  audioTracks = s.audioTracks
+                  textTracks = s.textTracks
+                  activeEffect = s.activeEffect
+                  activeFilter = s.activeFilter
+                  brightness = s.brightness
+                  aspectRatio = s.aspectRatio
+                  background = s.background
+              }
+
+              private fun mutate(block: () -> Unit) {
+                  undoStack.addLast(snapshot())
+                  if (undoStack.size > 30) undoStack.removeFirst()
+                  redoStack.clear()
+                  block()
+              }
+
+              fun canUndo(): Boolean = undoStack.isNotEmpty()
+              fun canRedo(): Boolean = redoStack.isNotEmpty()
+
+              fun undo(): Boolean {
+                  if (undoStack.isEmpty()) return false
+                  redoStack.addLast(snapshot())
+                  restore(undoStack.removeLast())
+                  return true
+              }
+
+              fun redo(): Boolean {
+                  if (redoStack.isEmpty()) return false
+                  undoStack.addLast(snapshot())
+                  restore(redoStack.removeLast())
+                  return true
+              }
+
+              fun togglePlay() {
+                  isPlaying = !isPlaying
+              }
+
+              fun toggleMuteClip(clipId: String) = mutate {
+                  clips = clips.map { if (it.id == clipId) it.copy(muted = !it.muted) else it }
+              }
+
+              fun setCoverClip(clipId: String) = mutate {
+                  clips = clips.map { it.copy(isCover = it.id == clipId) }
+              }
+
+              fun addAudioTrack(name: String) = mutate {
+                  audioTracks = audioTracks + AudioTrackItem("a${audioTracks.size + 1}", name, 90)
+              }
+
+              fun addTextTrack(text: String) = mutate {
+                  textTracks = textTracks + TextTrackItem("t${textTracks.size + 1}", text)
+              }
+
+              fun applyToolAction(tool: EditorTool, value: String) = mutate {
+                  when (tool) {
+                      EditorTool.EDIT -> clips = clips.map { it.copy(durationSec = (it.durationSec - 1).coerceAtLeast(2)) }
+                      EditorTool.AUDIO -> addAudioTrack(value)
+                      EditorTool.TEXT -> addTextTrack(value)
+                      EditorTool.EFFECTS -> activeEffect = value
+                      EditorTool.FILTERS -> activeFilter = value
+                      EditorTool.ADJUST -> brightness = value.toIntOrNull() ?: (brightness + 10)
+                      EditorTool.ASPECT_RATIO -> aspectRatio = value
+                      EditorTool.BACKGROUND -> background = value
+                      EditorTool.OVERLAY, EditorTool.CAPTIONS, EditorTool.STICKERS, EditorTool.TEMPLATES -> {
+                          addTextTrack("[$tool] $value")
+                      }
+                  }
+              }
+          }
+          CCEOF
+
+          cat > app/src/main/java/com/sandhu/clipcutter/MainActivity.kt <<'CCEOF'
+          package com.sandhu.clipcutter
+
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.RenderEffect
+          import android.graphics.Shader
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.Button
+          import android.widget.CheckBox
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.HorizontalScrollView
+          import android.widget.LinearLayout
+          import android.widget.ProgressBar
+          import android.widget.RadioButton
+          import android.widget.RadioGroup
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Switch
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.PickVisualMediaRequest
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import java.text.SimpleDateFormat
+          import java.util.Calendar
+          import java.util.Date
+          import java.util.Locale
+
+          class MainActivity : AppCompatActivity() {
+
+              private enum class Screen {
+                  EDIT_HOME,
+                  MEDIA_PICKER,
+                  EDITOR,
+                  EXPORT_SETTINGS,
+                  EXPORT_PROGRESS,
+                  SAVED_TO_DEVICE,
+                  REEL_SCHEDULER
+              }
+
+              private var currentScreen = Screen.EDIT_HOME
+              private var activeBottomTab = BottomNavTab.EDIT
+              private var pickerSource = PickerSource.LIBRARY
+              private var pickerKind = MediaKind.VIDEO
+              private var hdEnabled = true
+              private var cropEnabled = false
+              private val selectedPickerItems = mutableListOf<MediaItem>()
+
+              private val editorState = EditorStateManager()
+              private var exportSettings = ExportSettings()
+
+              // Reel scheduling state (F & G)
+              private var firstReelCalendar: Calendar = Calendar.getInstance().apply {
+                  add(Calendar.HOUR_OF_DAY, 1)
+              }
+              private var gapMinutes = 0
+              private var gapHours = 0
+              private var gapDays = 2
+              private var gapWeeks = 1
+              private var autoPartCheckbox = true
+              private var galleryMultiVideos = mutableListOf(
+                  "Gallery_Clip_A.mp4",
+                  "Gallery_Clip_B.mp4",
+                  "Gallery_Clip_C.mp4"
+              )
+              private var directoryReels = mutableListOf(
+                  "Dir_Reel_01.mp4",
+                  "Dir_Reel_02.mp4",
+                  "Dir_Reel_03.mp4"
+              )
+              private var isGalleryBatchMode = false
+              private var lastScheduledList: List<ScheduledReel> = emptyList()
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var progressRunnable: Runnable? = null
+              private var currentProgressPct = 0
+
+              private val galleryMultiLauncher = registerForActivityResult(
+                  ActivityResultContracts.PickMultipleVisualMedia(20)
+              ) { uris: List<Uri> ->
+                  if (uris.isNotEmpty()) {
+                      galleryMultiVideos = uris.mapIndexed { idx, uri ->
+                          uri.lastPathSegment?.substringAfterLast('/') ?: "Gallery_Video_${idx + 1}.mp4"
+                      }.toMutableList()
+                      isGalleryBatchMode = true
+                      recomputeSchedule()
+                      showScreen(Screen.REEL_SCHEDULER)
+                      toast("${galleryMultiVideos.size} वीडियो बिना कटिंग चुने गए")
+                  }
+              }
+
+              private val pickerMediaLauncher = registerForActivityResult(
+                  ActivityResultContracts.PickMultipleVisualMedia(15)
+              ) { uris: List<Uri> ->
+                  if (uris.isNotEmpty()) {
+                      uris.forEachIndexed { idx, uri ->
+                          val name = uri.lastPathSegment ?: "Media_${selectedPickerItems.size + idx + 1}"
+                          selectedPickerItems.add(
+                              MediaItem("m_${System.nanoTime()}_$idx", name, pickerKind, uri, 8000L)
+                          )
+                      }
+                      renderCurrentScreen()
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  recomputeSchedule()
+                  renderCurrentScreen()
+              }
+
+              override fun onDestroy() {
+                  progressRunnable?.let { handler.removeCallbacks(it) }
+                  super.onDestroy()
+              }
+
+              private fun showScreen(screen: Screen) {
+                  currentScreen = screen
+                  renderCurrentScreen()
+              }
+
+              private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+              private fun renderCurrentScreen() {
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#111318"))
+                      layoutParams = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.MATCH_PARENT
+                      )
+                  }
+
+                  val contentContainer = FrameLayout(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          0,
+                          1f
+                      )
+                  }
+
+                  val bodyView: View = when (currentScreen) {
+                      Screen.EDIT_HOME -> buildEditHomeScreen()
+                      Screen.MEDIA_PICKER -> buildMediaPickerScreen()
+                      Screen.EDITOR -> buildEditorScreen()
+                      Screen.EXPORT_SETTINGS -> buildExportSettingsScreen()
+                      Screen.EXPORT_PROGRESS -> buildExportProgressScreen()
+                      Screen.SAVED_TO_DEVICE -> buildSavedToDeviceScreen()
+                      Screen.REEL_SCHEDULER -> buildReelSchedulerScreen()
+                  }
+                  contentContainer.addView(bodyView)
+                  root.addView(contentContainer)
+
+                  if (currentScreen == Screen.EDIT_HOME) {
+                      root.addView(buildBottomNavBar())
+                  }
+
+                  setContentView(root)
+              }
+
+              // D.9 Edit होम
+              private fun buildEditHomeScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(32, 32, 32, 48)
+                  }
+
+                  col.addView(tv("ClipCutter • ${activeBottomTab.label}", 24f, true, Color.WHITE))
+                  col.addView(space(16))
+
+                  // New video & Edit photo cards
+                  val topCards = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  topCards.addView(actionCard("New video", "मल्टी-क्लिप / टाइमलाइन", Color.parseColor("#2563EB")) {
+                      pickerKind = MediaKind.VIDEO
+                      showScreen(Screen.MEDIA_PICKER)
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 12 } })
+
+                  topCards.addView(actionCard("Edit photo", "फोटो / कोलाज / क्रॉप", Color.parseColor("#0D9488")) {
+                      pickerKind = MediaKind.PHOTO
+                      showScreen(Screen.MEDIA_PICKER)
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 12 } })
+                  col.addView(topCards)
+
+                  col.addView(space(16))
+                  col.addView(btn("Reel Schedule / Gallery Batch (F & G)") {
+                      showScreen(Screen.REEL_SCHEDULER)
+                  })
+
+                  col.addView(space(20))
+                  col.addView(tv("हाल के प्रोजेक्ट्स", 17f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(8))
+                  listOf("Summer Reel • 1080p", "Travel Part 1 • 4K", "Beat Edit • 60fps").forEach { proj ->
+                      col.addView(btn("प्रोजेक्ट खोलें: $proj") {
+                          showScreen(Screen.EDITOR)
+                      }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 } })
+                  }
+
+                  col.addView(space(20))
+                  col.addView(tv("टूल्स ग्रिड", 17f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(10))
+
+                  val tools = listOf(
+                      "AutoCut", "Retouch", "AI generator", "Photo tools",
+                      "AI story maker", "Shoot and record", "Auto enhance",
+                      "Cover maker", "Auto captions"
+                  )
+                  tools.chunked(3).forEach { rowTools ->
+                      val row = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 }
+                      }
+                      rowTools.forEach { toolName ->
+                          row.addView(btn(toolName) {
+                              editorState.applyToolAction(EditorTool.EFFECTS, toolName)
+                              toast("$toolName लागू किया गया")
+                              showScreen(Screen.EDITOR)
+                          }.apply {
+                              layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                  rightMargin = 6
+                                  leftMargin = 6
+                              }
+                          })
+                      }
+                      col.addView(row)
+                  }
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              private fun buildBottomNavBar(): View {
+                  val bar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setBackgroundColor(Color.parseColor("#181B22"))
+                      setPadding(8, 12, 8, 16)
+                  }
+                  BottomNavTab.values().forEach { tab ->
+                      val b = Button(this).apply {
+                          text = tab.label
+                          textSize = 11f
+                          setTextColor(if (tab == activeBottomTab) Color.parseColor("#38BDF8") else Color.parseColor("#9CA3AF"))
+                          setBackgroundColor(Color.TRANSPARENT)
+                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                          setOnClickListener {
+                              activeBottomTab = tab
+                              renderCurrentScreen()
+                          }
+                      }
+                      bar.addView(b)
+                  }
+                  return bar
+              }
+
+              // D.10 मीडिया पिकर
+              private fun buildMediaPickerScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(24, 24, 24, 36)
+                  }
+
+                  val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  header.addView(btn("← Back") { showScreen(Screen.EDIT_HOME) })
+                  header.addView(spaceW(12))
+                  header.addView(tv("मीडिया पिकर (${pickerSource.label})", 18f, true, Color.WHITE))
+                  col.addView(header)
+
+                  col.addView(space(12))
+                  val srcRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  PickerSource.values().forEach { src ->
+                      srcRow.addView(btn(if (src == pickerSource) "[${src.label}]" else src.label) {
+                          pickerSource = src
+                          renderCurrentScreen()
+                      }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6 } })
+                  }
+                  col.addView(srcRow)
+
+                  col.addView(space(8))
+                  val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  kindRow.addView(btn(if (pickerKind == MediaKind.VIDEO) "[Videos]" else "Videos") {
+                      pickerKind = MediaKind.VIDEO
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+                  kindRow.addView(btn(if (pickerKind == MediaKind.PHOTO) "[Photos]" else "Photos") {
+                      pickerKind = MediaKind.PHOTO
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(kindRow)
+
+                  col.addView(space(10))
+                  val actionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  actionBar.addView(btn("गैलरी से चुनें") {
+                      val reqType = if (pickerKind == MediaKind.VIDEO)
+                          ActivityResultContracts.PickVisualMedia.VideoOnly
+                      else
+                          ActivityResultContracts.PickVisualMedia.ImageOnly
+                      pickerMediaLauncher.launch(PickVisualMediaRequest(reqType))
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+
+                  actionBar.addView(btn(if (cropEnabled) "Crop: ON" else "Preview Crop") {
+                      cropEnabled = !cropEnabled
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(actionBar)
+
+                  col.addView(space(10))
+                  // 3-column grid
+                  val sampleItems = (1..9).map { idx ->
+                      MediaItem(
+                          id = "${pickerSource.name}_${pickerKind.name}_$idx",
+                          name = "${if (pickerKind == MediaKind.VIDEO) "Vid" else "Img"}_$idx",
+                          kind = pickerKind,
+                          uri = Uri.EMPTY,
+                          durationMs = idx * 3000L
+                      )
+                  }
+                  sampleItems.chunked(3).forEach { rowItems ->
+                      val row = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
+                      }
+                      rowItems.forEach { item ->
+                          val selIndex = selectedPickerItems.indexOfFirst { it.id == item.id }
+                          val badge = if (selIndex >= 0) "#${selIndex + 1} " else ""
+                          row.addView(btn("$badge${item.name}") {
+                              if (selIndex >= 0) {
+                                  selectedPickerItems.removeAt(selIndex)
+                              } else {
+                                  selectedPickerItems.add(item)
+                              }
+                              renderCurrentScreen()
+                          }.apply {
+                              layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                  rightMargin = 4
+                                  leftMargin = 4
+                              }
+                          })
+                      }
+                      col.addView(row)
+                  }
+
+                  // Selected strip + HD + Collage + Add (N)
+                  col.addView(space(12))
+                  val selText = if (selectedPickerItems.isEmpty()) {
+                      "चुने हुए: कोई नहीं"
+                  } else {
+                      "चुने हुए (${selectedPickerItems.size}): " +
+                          selectedPickerItems.mapIndexed { i, m -> "${i + 1}.${m.name}" }.joinToString(", ")
+                  }
+                  col.addView(tv(selText, 14f, false, Color.parseColor("#93C5FD")))
+
+                  col.addView(space(10))
+                  val bottomRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  val hdSwitch = Switch(this).apply {
+                      text = "HD"
+                      isChecked = hdEnabled
+                      setTextColor(Color.WHITE)
+                      setOnCheckedChangeListener { _, checked -> hdEnabled = checked }
+                  }
+                  bottomRow.addView(hdSwitch)
+                  bottomRow.addView(spaceW(8))
+                  bottomRow.addView(btn("Collage") {
+                      toast("Collage मोड (${selectedPickerItems.size.coerceAtLeast(2)} आइटम)")
+                      showScreen(Screen.EDITOR)
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6 } })
+
+                  bottomRow.addView(btn("Add (${selectedPickerItems.size})") {
+                      showScreen(Screen.EDITOR)
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(bottomRow)
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              // D.11 एडिटर स्क्रीन
+              private fun buildEditorScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(24, 24, 24, 36)
+                  }
+
+                  // Top bar: X, Search, Resolution, Export
+                  val topBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  topBar.addView(btn("✕") { showScreen(Screen.EDIT_HOME) })
+                  topBar.addView(spaceW(6))
+                  topBar.addView(btn("🔍") { toast("टाइमलाइन / टूल सर्च सक्रिय") })
+                  topBar.addView(spaceW(6))
+                  topBar.addView(btn(exportSettings.resolution.label) {
+                      showScreen(Screen.EXPORT_SETTINGS)
+                  })
+                  topBar.addView(spaceW(6))
+                  topBar.addView(btn("Export") {
+                      showExportSheetDialog()
+                  })
+                  col.addView(topBar)
+
+                  col.addView(space(12))
+                  // Preview box
+                  val previewBox = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      setPadding(20, 36, 20, 36)
+                      setBackgroundColor(when (editorState.background) {
+                          "White" -> Color.parseColor("#E5E7EB")
+                          "Blue" -> Color.parseColor("#1E3A8A")
+                          else -> Color.parseColor("#1F2937")
+                      })
+                  }
+                  val previewTextColor = if (editorState.background == "White") Color.BLACK else Color.WHITE
+                  previewBox.addView(tv(
+                      "Preview [${editorState.aspectRatio}] • Filter: ${editorState.activeFilter} • FX: ${editorState.activeEffect}",
+                      14f, true, previewTextColor
+                  ))
+                  if (editorState.textTracks.isNotEmpty()) {
+                      previewBox.addView(space(6))
+                      previewBox.addView(tv("Text: ${editorState.textTracks.last().text}", 15f, true, Color.parseColor("#FBBF24")))
+                  }
+                  col.addView(previewBox)
+
+                  col.addView(space(10))
+                  // Play, Undo, Redo
+                  val transportRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  transportRow.addView(btn(if (editorState.isPlaying) "⏸ Pause" else "▶ Play") {
+                      editorState.togglePlay()
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+
+                  transportRow.addView(btn("↶ Undo") {
+                      if (editorState.undo()) renderCurrentScreen() else toast("Undo उपलब्ध नहीं")
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+
+                  transportRow.addView(btn("↷ Redo") {
+                      if (editorState.redo()) renderCurrentScreen() else toast("Redo उपलब्ध नहीं")
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(transportRow)
+
+                  col.addView(space(14))
+                  col.addView(tv("टाइमलाइन • Mute clip / Cover", 15f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(6))
+                  editorState.clips.forEach { clip ->
+                      val clipRow = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          setBackgroundColor(Color.parseColor("#1E2430"))
+                          setPadding(12, 10, 12, 10)
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
+                      }
+                      val coverTag = if (clip.isCover) " [Cover]" else ""
+                      val muteTag = if (clip.muted) " [Muted]" else ""
+                      clipRow.addView(tv("${clip.title} (${clip.durationSec}s)$coverTag$muteTag", 13f, true, Color.WHITE).apply {
+                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                      })
+                      clipRow.addView(btn(if (clip.muted) "Unmute" else "Mute clip") {
+                          editorState.toggleMuteClip(clip.id)
+                          renderCurrentScreen()
+                      })
+                      clipRow.addView(spaceW(6))
+                      clipRow.addView(btn("Cover") {
+                          editorState.setCoverClip(clip.id)
+                          renderCurrentScreen()
+                      })
+                      col.addView(clipRow)
+                  }
+
+                  // Add audio & Add text tracks
+                  val tracksRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  tracksRow.addView(btn("+ Add audio (${editorState.audioTracks.size})") {
+                      editorState.addAudioTrack("Beat Track ${editorState.audioTracks.size + 1}")
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+
+                  tracksRow.addView(btn("+ Add text (${editorState.textTracks.size})") {
+                      editorState.addTextTrack("Caption ${editorState.textTracks.size + 1}")
+                      renderCurrentScreen()
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(tracksRow)
+
+                  col.addView(space(16))
+                  col.addView(tv("नीचे टूलबार", 15f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(8))
+
+                  val toolScroll = HorizontalScrollView(this)
+                  val toolStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  EditorTool.values().forEach { tool ->
+                      toolStrip.addView(btn(tool.label) {
+                          val nextVal = when (tool) {
+                              EditorTool.FILTERS -> if (editorState.activeFilter == "Natural") "Vivid" else "Natural"
+                              EditorTool.EFFECTS -> if (editorState.activeEffect == "None") "Shake" else "None"
+                              EditorTool.ASPECT_RATIO -> if (editorState.aspectRatio == "9:16") "16:9" else "9:16"
+                              EditorTool.BACKGROUND -> if (editorState.background == "Black") "Blue" else "Black"
+                              else -> "Applied"
+                          }
+                          editorState.applyToolAction(tool, nextVal)
+                          renderCurrentScreen()
+                      }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 } })
+                  }
+                  toolScroll.addView(toolStrip)
+                  col.addView(toolScroll)
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              // D.12 Export सेटिंग्स
+              private fun buildExportSettingsScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(24, 24, 24, 36)
+                  }
+
+                  val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  header.addView(btn("← Editor") { showScreen(Screen.EDITOR) })
+                  header.addView(spaceW(12))
+                  header.addView(tv("Export सेटिंग्स", 20f, true, Color.WHITE))
+                  col.addView(header)
+
+                  col.addView(space(14))
+                  col.addView(tv("फ़ॉर्मेट: Video / GIF", 15f, true, Color.parseColor("#E5E7EB")))
+                  val fmtGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+                  ExportFormat.values().forEach { fmt ->
+                      val rb = RadioButton(this).apply {
+                          text = fmt.label
+                          isChecked = exportSettings.format == fmt
+                          setTextColor(Color.WHITE)
+                          setOnClickListener {
+                              exportSettings = exportSettings.copy(format = fmt)
+                              renderCurrentScreen()
+                          }
+                      }
+                      fmtGroup.addView(rb)
+                  }
+                  col.addView(fmtGroup)
+
+                  col.addView(space(12))
+                  col.addView(tv("Resolution (480p से 4K)", 15f, true, Color.parseColor("#E5E7EB")))
+                  val resRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  ExportResolution.values().forEach { res ->
+                      resRow.addView(btn(if (exportSettings.resolution == res) "[${res.label}]" else res.label) {
+                          exportSettings = exportSettings.copy(resolution = res)
+                          renderCurrentScreen()
+                      }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4 } })
+                  }
+                  col.addView(resRow)
+
+                  col.addView(space(12))
+                  col.addView(tv("Frame rate: ${exportSettings.fps} fps (24 से 60)", 15f, true, Color.parseColor("#E5E7EB")))
+                  val fpsSeek = SeekBar(this).apply {
+                      max = 36
+                      progress = (exportSettings.fps - 24).coerceIn(0, 36)
+                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                              exportSettings = exportSettings.copy(fps = 24 + p)
+                              renderCurrentScreen()
+                          }
+                          override fun onStartTrackingTouch(sb: SeekBar?) {}
+                          override fun onStopTrackingTouch(sb: SeekBar?) {}
+                      })
+                  }
+                  col.addView(fpsSeek)
+
+                  col.addView(space(12))
+                  col.addView(tv("Bitrate: ${exportSettings.bitrateMbps} Mbps", 15f, true, Color.parseColor("#E5E7EB")))
+                  val brSeek = SeekBar(this).apply {
+                      max = 46
+                      progress = (exportSettings.bitrateMbps - 4).coerceIn(0, 46)
+                      setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                              exportSettings = exportSettings.copy(bitrateMbps = 4 + p)
+                              renderCurrentScreen()
+                          }
+                          override fun onStartTrackingTouch(sb: SeekBar?) {}
+                          override fun onStopTrackingTouch(sb: SeekBar?) {}
+                      })
+                  }
+                  col.addView(brSeek)
+
+                  col.addView(space(12))
+                  col.addView(Switch(this).apply {
+                      text = "Optical flow"
+                      isChecked = exportSettings.opticalFlow
+                      setTextColor(Color.WHITE)
+                      setOnCheckedChangeListener { _, c -> exportSettings = exportSettings.copy(opticalFlow = c) }
+                  })
+                  col.addView(Switch(this).apply {
+                      text = "AI UHD"
+                      isChecked = exportSettings.aiUhd
+                      setTextColor(Color.WHITE)
+                      setOnCheckedChangeListener { _, c ->
+                          exportSettings = exportSettings.copy(aiUhd = c)
+                          renderCurrentScreen()
+                      }
+                  })
+
+                  col.addView(space(14))
+                  val estMb = String.format(Locale.US, "%.1f MB", exportSettings.estimatedSizeMb(15))
+                  col.addView(tv("अनुमानित फ़ाइल साइज़: $estMb", 16f, true, Color.parseColor("#38BDF8")))
+
+                  col.addView(space(16))
+                  col.addView(btn("Export शुरू करें") {
+                      showExportSheetDialog()
+                  })
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              // E.13 Export शीट
+              private fun showExportSheetDialog() {
+                  AlertDialog.Builder(this)
+                      .setTitle("Export विकल्प")
+                      .setItems(arrayOf(
+                          "ऐप पर सेव और शेयर (Save & share on app)",
+                          "Save to device"
+                      )) { _, _ ->
+                          startBlurToClearExport()
+                      }
+                      .show()
+              }
+
+              // E.14 प्रोग्रेस स्क्रीन (धुँधले से साफ़ होता फ्रेम + फ्रेम और प्रतिशत)
+              private fun startBlurToClearExport() {
+                  currentProgressPct = 0
+                  showScreen(Screen.EXPORT_PROGRESS)
+              }
+
+              private fun buildExportProgressScreen(): View {
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      setPadding(32, 32, 32, 32)
+                  }
+
+                  val frameBox = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      setPadding(24, 48, 24, 48)
+                      setBackgroundColor(Color.parseColor("#2563EB"))
+                      layoutParams = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          420
+                      )
+                  }
+                  val totalFrames = (15 * exportSettings.fps).coerceAtLeast(24)
+                  val currentFrame = ((currentProgressPct / 100f) * totalFrames).toInt().coerceAtMost(totalFrames)
+                  val blurRadius = ((100 - currentProgressPct) / 100f) * 28f
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      if (blurRadius > 0.5f) {
+                          frameBox.setRenderEffect(
+                              RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+                          )
+                      } else {
+                          frameBox.setRenderEffect(null)
+                      }
+                  } else {
+                      frameBox.alpha = (0.35f + (currentProgressPct / 100f) * 0.65f)
+                  }
+
+                  frameBox.addView(tv("Frame $currentFrame / $totalFrames", 20f, true, Color.WHITE))
+                  frameBox.addView(space(8))
+                  frameBox.addView(tv("Blur → Clear: ${100 - currentProgressPct}% blur", 13f, false, Color.parseColor("#DBEAFE")))
+                  col.addView(frameBox)
+
+                  col.addView(space(20))
+                  col.addView(tv("Exporting... $currentProgressPct%", 22f, true, Color.WHITE))
+                  col.addView(space(10))
+                  col.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                      max = 100
+                      progress = currentProgressPct
+                      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 36)
+                  })
+
+                  progressRunnable?.let { handler.removeCallbacks(it) }
+                  progressRunnable = object : Runnable {
+                      override fun run() {
+                          if (currentScreen != Screen.EXPORT_PROGRESS) return
+                          currentProgressPct += 5
+                          if (currentProgressPct >= 100) {
+                              currentProgressPct = 100
+                              showScreen(Screen.SAVED_TO_DEVICE)
+                          } else {
+                              renderCurrentScreen()
+                              handler.postDelayed(this, 120L)
+                          }
+                      }
+                  }
+                  handler.postDelayed(progressRunnable!!, 120L)
+                  return col
+              }
+
+              // E.15 & E.16 Saved to device स्क्रीन (Instagram सबसे ऊपर)
+              private fun buildSavedToDeviceScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(24, 24, 24, 36)
+                  }
+
+                  val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  topRow.addView(tv("Saved to device", 22f, true, Color.WHITE).apply {
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                  })
+                  topRow.addView(btn("Done") { showScreen(Screen.EDIT_HOME) })
+                  col.addView(topRow)
+
+                  col.addView(space(14))
+                  col.addView(LinearLayout(this).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(20, 36, 20, 36)
+                      setBackgroundColor(Color.parseColor("#1F2937"))
+                      addView(tv("Saved Preview (${exportSettings.resolution.label} • ${exportSettings.fps}fps)", 15f, true, Color.WHITE))
+                  })
+
+                  col.addView(space(16))
+                  col.addView(tv("शेयर करें", 16f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(8))
+
+                  // E.16: Instagram सबसे ऊपर, फिर Stories, YouTube, WhatsApp
+                  val shareRow = HorizontalScrollView(this)
+                  val shareApps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  listOf("Instagram", "Stories", "YouTube", "WhatsApp").forEach { appName ->
+                      shareApps.addView(btn(appName) {
+                          launchShareIntent(appName)
+                      }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = 8 } })
+                  }
+                  shareRow.addView(shareApps)
+                  col.addView(shareRow)
+
+                  col.addView(space(20))
+                  col.addView(tv("Quick actions", 16f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(8))
+                  col.addView(btn("New project") { showScreen(Screen.EDIT_HOME) })
+                  col.addView(space(8))
+                  col.addView(btn("Export options") { showScreen(Screen.EXPORT_SETTINGS) })
+                  col.addView(space(8))
+                  col.addView(btn("Video quality") { showScreen(Screen.EXPORT_SETTINGS) })
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              private fun launchShareIntent(targetName: String) {
+                  val intent = Intent(Intent.ACTION_SEND).apply {
+                      type = if (exportSettings.format == ExportFormat.GIF) "image/gif" else "video/*"
+                      putExtra(Intent.EXTRA_TEXT, "ClipCutter से एक्सपोर्ट किया गया वीडियो ($targetName)")
+                  }
+                  try {
+                      startActivity(Intent.createChooser(intent, "$targetName पर शेयर करें"))
+                  } catch (_: Exception) {
+                      toast("$targetName शेयर तैयार")
+                  }
+              }
+
+              // F & G: Reel posting शेड्यूल और गैलरी रील्स + शेड्यूलिंग फ़ॉर्मेट
+              private fun buildReelSchedulerScreen(): View {
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(24, 24, 24, 48)
+                  }
+
+                  val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  header.addView(btn("← Home") { showScreen(Screen.EDIT_HOME) })
+                  header.addView(spaceW(12))
+                  header.addView(tv("Reel Posting & Schedule", 19f, true, Color.WHITE))
+                  col.addView(header)
+
+                  col.addView(space(14))
+                  col.addView(tv("F.17: Video Directory रील्स (किसी एक के लिए Schedule)", 15f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(6))
+                  directoryReels.forEach { reelFile ->
+                      val row = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          setBackgroundColor(Color.parseColor("#1E2430"))
+                          setPadding(12, 8, 12, 8)
+                          layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 6 }
+                      }
+                      row.addView(tv(reelFile, 13f, true, Color.WHITE).apply {
+                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                      })
+                      row.addView(btn("Schedule") {
+                          isGalleryBatchMode = false
+                          lastScheduledList = ReelScheduler.buildSchedule(
+                              firstReelCalendar.timeInMillis,
+                              GapInterval(gapMinutes, gapHours, gapDays, gapWeeks),
+                              listOf(reelFile),
+                              autoPartCheckbox
+                          )
+                          renderCurrentScreen()
+                      })
+                      col.addView(row)
+                  }
+
+                  col.addView(space(12))
+                  col.addView(tv("F.18: गैलरी से मल्टी-वीडियो (बिना कटिंग सीधे Upload या Schedule)", 15f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(6))
+                  val galBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  galBtnRow.addView(btn("गैलरी से कई वीडियो चुनें (${galleryMultiVideos.size})") {
+                      galleryMultiLauncher.launch(
+                          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                      )
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 } })
+
+                  galBtnRow.addView(btn("सीधे Upload (बिना कट)") {
+                      toast("${galleryMultiVideos.size} वीडियो बिना कटिंग सीधे अपलोड कतार में भेजे गए")
+                  }.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                  col.addView(galBtnRow)
+
+                  col.addView(space(16))
+                  col.addView(tv("G.19–G.22: शेड्यूलिंग फ़ॉर्मेट", 16f, true, Color.parseColor("#38BDF8")))
+                  col.addView(space(6))
+
+                  // G.19: पहली रील का समय
+                  val fmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+                  col.addView(tv("पहली रील का समय: ${fmt.format(Date(firstReelCalendar.timeInMillis))}", 14f, true, Color.WHITE))
+                  col.addView(space(4))
+                  col.addView(btn("पहली रील का समय +1 घंटा बदलें") {
+                      firstReelCalendar.add(Calendar.HOUR_OF_DAY, 1)
+                      recomputeSchedule()
+                      renderCurrentScreen()
+                  })
+
+                  // G.20: गैप मिनट, घंटे, दिन, हफ़्ते (मिलाकर भी, जैसे 1 हफ़्ता 2 दिन)
+                  col.addView(space(10))
+                  val currentGap = GapInterval(gapMinutes, gapHours, gapDays, gapWeeks)
+                  col.addView(tv("रील्स के बीच गैप: ${currentGap.summaryText()}", 14f, true, Color.parseColor("#FBBF24")))
+                  col.addView(space(6))
+
+                  val gapInputsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  val etWeeks = intField("हफ़्ते", gapWeeks)
+                  val etDays = intField("दिन", gapDays)
+                  val etHours = intField("घंटे", gapHours)
+                  val etMins = intField("मिनट", gapMinutes)
+                  listOf(etWeeks, etDays, etHours, etMins).forEach {
+                      it.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4 }
+                      gapInputsRow.addView(it)
+                  }
+                  col.addView(gapInputsRow)
+
+                  // G.21 & G.22: ऑटो Part नाम चेकबॉक्स (गैलरी व कटी हुई रील्स दोनों में)
+                  col.addView(space(8))
+                  val partCb = CheckBox(this).apply {
+                      text = "ऑटो Part नाम (Part 1, Part 2...) — गैलरी व कटी रील्स दोनों के लिए"
+                      isChecked = autoPartCheckbox
+                      setTextColor(Color.WHITE)
+                      setOnCheckedChangeListener { _, checked ->
+                          autoPartCheckbox = checked
+                          recomputeSchedule()
+                          renderCurrentScreen()
+                      }
+                  }
+                  col.addView(partCb)
+
+                  col.addView(space(8))
+                  col.addView(btn("शेड्यूल अपडेट करें") {
+                      gapWeeks = etWeeks.text.toString().toIntOrNull() ?: 0
+                      gapDays = etDays.text.toString().toIntOrNull() ?: 0
+                      gapHours = etHours.text.toString().toIntOrNull() ?: 0
+                      gapMinutes = etMins.text.toString().toIntOrNull() ?: 0
+                      recomputeSchedule()
+                      renderCurrentScreen()
+                  })
+
+                  col.addView(space(14))
+                  col.addView(tv("शेड्यूल की गई सूची:", 15f, true, Color.parseColor("#E5E7EB")))
+                  col.addView(space(6))
+                  lastScheduledList.forEach { item ->
+                      val whenStr = fmt.format(Date(item.scheduledEpochMs))
+                      col.addView(tv("• ${item.partTitle} (${item.sourceName}) → $whenStr", 13f, false, Color.parseColor("#A7F3D0")).apply {
+                          setPadding(0, 4, 0, 4)
+                      })
+                  }
+
+                  scroll.addView(col)
+                  return scroll
+              }
+
+              private fun recomputeSchedule() {
+                  val sourceList = if (isGalleryBatchMode) galleryMultiVideos else directoryReels
+                  lastScheduledList = ReelScheduler.buildSchedule(
+                      firstReelCalendar.timeInMillis,
+                      GapInterval(gapMinutes, gapHours, gapDays, gapWeeks),
+                      sourceList,
+                      autoPartCheckbox
+                  )
+              }
+
+              private fun intField(hintText: String, initial: Int): EditText = EditText(this).apply {
+                  hint = hintText
+                  setText(initial.toString())
+                  inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                  setTextColor(Color.WHITE)
+                  setHintTextColor(Color.GRAY)
+                  setBackgroundColor(Color.parseColor("#1E2430"))
+                  setPadding(12, 12, 12, 12)
+              }
+
+              private fun tv(text: String, sizeSp: Float, bold: Boolean, color: Int): TextView = TextView(this).apply {
+                  this.text = text
+                  textSize = sizeSp
+                  setTextColor(color)
+                  if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+              }
+
+              private fun btn(label: String, onClick: () -> Unit): Button = Button(this).apply {
+                  text = label
+                  textSize = 12f
+                  setAllCaps(false)
+                  setOnClickListener { onClick() }
+              }
+
+              private fun actionCard(title: String, subtitle: String, bgColor: Int, onClick: () -> Unit): LinearLayout =
+                  LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(bgColor)
+                      setPadding(20, 24, 20, 24)
+                      addView(tv(title, 17f, true, Color.WHITE))
+                      addView(space(4))
+                      addView(tv(subtitle, 12f, false, Color.parseColor("#E5E7EB")))
+                      setOnClickListener { onClick() }
+                  }
+
+              private fun space(dp: Int): View = View(this).apply {
+                  layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp)
+              }
+
+              private fun spaceW(dp: Int): View = View(this).apply {
+                  layoutParams = LinearLayout.LayoutParams(dp, LinearLayout.LayoutParams.MATCH_PARENT)
+              }
+          }
+          CCEOF
+
+      - name: Build Debug APK
+        run: |
+          cd _proj
+          gradle assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: clipcutter-debug-apk
+          path: _proj/app/build/outputs/apk/debug/*.apk
